@@ -1,27 +1,44 @@
 # Exercise 10 — Final Challenge ⭐⭐⭐⭐
 
 ## Story
-The CTO wants a single, robust production continuous integration pipeline that incorporates almost everything you've learned throughout the workshop into a clean, reproducible workflow.
+
+Build a compact production-style CI pipeline that compiles and tests a C
+program on pull requests and pushes to `main`.
+
+## Your C Program
+
+Create `src/main.c`:
+
+```c
+#include <stdio.h>
+
+int main(void) {
+    puts("C CI tests passed");
+    return 0;
+}
+```
 
 ## Objective
-Build an end-to-end production CI pipeline incorporating triggers, checkout, action version pinning, environment variable configuration, dependency installation, testing, and success notification.
 
-## Target Directory
-In your portfolio repository (`zeroops-devops`), create the exercise directory:
-`ex10_final_challenge/`
+Create `workflow.yml` that:
 
-Create your workflow file inside this folder (e.g. `ex10_final_challenge/workflow.yml`).
+1. Runs on `pull_request` and on `push` to `main`.
+2. Checks out the repository using `actions/checkout@v4`.
+3. Defines `PROJECT_NAME` in an `env:` block and prints it.
+4. Compiles `src/main.c` with `gcc src/main.c -o program`.
+5. Tests the program output with `test "$(./program)" = "C CI tests passed"`.
+6. Prints a final success message only after the test passes.
 
-## Pipeline Specification
+No Python dependencies are needed: GCC and the shell test are enough for this
+small C project.
 
-Your production workflow must satisfy the following sequence and rules:
+## What You Will Learn
 
-1. **Triggers**: Trigger on `push` (filtered to `main` branch) and `pull_request` events.
-2. **Checkout**: Checkout repository code using `actions/checkout@v4`.
-3. **Setup Python**: Install Python using pinned `actions/setup-python@v5` with `python-version: '3.11'`.
-4. **Environment Configuration**: Set `env: PROJECT_NAME: "ZeroOps Production"` (or your custom project name) and print it.
-5. **Install Dependencies**: Execute step running `pip install -r requirements.txt` (or `pip install pytest`).
-6. **Run Tests**: Execute step running `pytest` (or `python -m pytest`).
-7. **Success Notification**: Print a final pipeline success message.
+- How CI combines triggers, checkout, configuration, build, and test steps
+- How a failing C build or output test stops a workflow
+- How to make success notifications depend on earlier checks
 
+## Submit
 
+Commit and push the workflow and `src/main.c`, then sync your repository and
+submit in the ZeroOps TUI.

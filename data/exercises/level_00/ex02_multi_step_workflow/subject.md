@@ -1,32 +1,51 @@
 # Exercise 02 — GitHub Context Variables ⭐⭐
 
 ## Story
-Your team wants pipelines to know what they're building — including repository name, branch, and commit SHA.
+
+When a C program runs in CI, it can report which repository, branch, and commit
+the runner is building.
+
+## Your C Program
+
+Create `src/main.c`:
+
+```c
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    printf("Repository: %s\n", getenv("BUILD_REPOSITORY"));
+    printf("Branch: %s\n", getenv("BUILD_BRANCH"));
+    printf("Commit: %s\n", getenv("BUILD_SHA"));
+    return 0;
+}
+```
 
 ## Objective
-Create a single-job GitHub Actions workflow that accesses and prints GitHub context variables using the `${{ github.X }}` expression syntax.
 
-## Target Directory
-In your portfolio repository (`zeroops-devops`), create the exercise directory:
-`ex02_multi_step_workflow/`
+Create `workflow.yml` in this exercise folder. Check out the repository, map
+the GitHub context expressions to environment variables, then compile and run
+the C program:
 
-Create your workflow file inside this folder (e.g., `ex02_multi_step_workflow/workflow.yml`).
+```yaml
+- uses: actions/checkout@v4
+- name: Build and report CI context
+  env:
+    BUILD_REPOSITORY: ${{ github.repository }}
+    BUILD_BRANCH: ${{ github.ref_name }}
+    BUILD_SHA: ${{ github.sha }}
+  run: |
+    gcc src/main.c -o program
+    ./program
+```
 
-## Tasks (Single Job)
+## What You Will Learn
 
-Your workflow must contain a single job that performs:
+- `${{ github.X }}` expressions are resolved by GitHub Actions
+- `env:` passes values to the process running on the runner
+- A C program can read environment variables with `getenv`
 
-1. **Checkout**: Uses `actions/checkout@v4`.
-2. **Echo Repository**: `echo "Repository: ${{ github.repository }}"`
-3. **Echo Branch**: `echo "Branch: ${{ github.ref_name }}"`
-4. **Echo Commit SHA**: `echo "Commit SHA: ${{ github.sha }}"`
+## Submit
 
----
-
-> 💡 **Important Concept: Context Syntax vs. Shell Variables**
-> - `${{ github.repository }}` is evaluated by **GitHub Actions** *before* the script is sent to the runner shell.
-> - Shell environment variables (e.g. `$GITHUB_REPOSITORY` or `env:` variables) are evaluated at runtime by **Bash**.
-> 
-> Make sure you use the explicit `${{ github.X }}` context expression syntax in this exercise!
-
-
+Commit and push the workflow and `src/main.c`, then sync your repository and
+submit in the ZeroOps TUI.

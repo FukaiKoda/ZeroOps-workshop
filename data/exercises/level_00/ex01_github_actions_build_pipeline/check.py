@@ -50,7 +50,7 @@ def _validate_workflow(data: Dict[str, Any]) -> Tuple[bool, List[str]]:
 
     # Search across all jobs for required steps
     found_checkout = False
-    found_python = False
+    found_gcc = False
     found_pwd = False
     found_ls = False
 
@@ -75,8 +75,8 @@ def _validate_workflow(data: Dict[str, Any]) -> Tuple[bool, List[str]]:
         # Check 'run' commands
         run_val = str(step.get("run", "")).lower()
 
-        if "python" in run_val:
-            found_python = True
+        if "gcc --version" in run_val:
+            found_gcc = True
 
         if "pwd" in run_val:
             found_pwd = True
@@ -88,14 +88,22 @@ def _validate_workflow(data: Dict[str, Any]) -> Tuple[bool, List[str]]:
     if not found_checkout:
         errors.append("Missing checkout step using 'actions/checkout' (e.g., uses: actions/checkout@v4).")
 
-    if not found_python:
-        errors.append("Missing step to print Python version (e.g., run: python --version or run: python3 --version).")
+    if not found_gcc:
+        errors.append("Missing step to print the GCC version (e.g., run: gcc --version).")
 
     if not found_pwd:
         errors.append("Missing step to print current directory (e.g., run: pwd).")
 
     if not found_ls:
         errors.append("Missing step to list repository files (e.g., run: ls -la or run: ls).")
+
+    run_commands = "\n".join(str(step.get("run", "")).lower() for step in all_steps)
+    if "gcc src/main.c -o program" not in run_commands:
+        errors.append("Missing C build step: gcc src/main.c -o program.")
+    if "./program" not in run_commands:
+        errors.append("Missing step that runs the compiled C program ('./program').")
+    elif "gcc src/main.c -o program" in run_commands and run_commands.index("gcc src/main.c -o program") > run_commands.index("./program"):
+        errors.append("Compile src/main.c before running './program'.")
 
     return len(errors) == 0, errors
 
@@ -131,6 +139,13 @@ def grade(code: str, cwd: Path) -> Tuple[bool, str]:
             continue
 
         valid, step_errors = _validate_workflow(data)
+        source_path = cwd / "src" / "main.c"
+        if not source_path.is_file():
+            valid = False
+            step_errors.append("Missing C source file 'src/main.c'.")
+        elif "int main" not in source_path.read_text():
+            valid = False
+            step_errors.append("src/main.c must define main().")
         if valid:
             valid_count += 1
         else:
@@ -141,9 +156,10 @@ def grade(code: str, cwd: Path) -> Tuple[bool, str]:
             True,
             "✅ Excellent work! Your GitHub Actions build pipeline workflow is properly structured and meets all requirements.\n"
             "- Uses actions/checkout\n"
-            "- Prints Python version\n"
+            "- Prints GCC version\n"
             "- Prints current directory (pwd)\n"
-            "- Lists repository files (ls)"
+            "- Lists repository files (ls)\n"
+            "- Compiles and runs src/main.c"
         )
 
     return (

@@ -48,31 +48,35 @@ def _validate_workflow(data: Dict[str, Any]) -> Tuple[bool, List[str]]:
     if errors:
         return False, errors
 
-    # Validate backend job
-    backend_job = jobs["backend"]
-    if not isinstance(backend_job, dict):
-        errors.append("Job 'backend' must be a dictionary.")
-    else:
-        steps = backend_job.get("steps", [])
-        has_checkout = any("actions/checkout" in str(s.get("uses", "")).lower() for s in steps if isinstance(s, dict))
-        has_echo = any("testing backend" in str(s.get("run", "")).lower() or "backend" in str(s.get("run", "")).lower() for s in steps if isinstance(s, dict))
+    for job_name in ("backend", "frontend"):
+        job = jobs[job_name]
+        if not isinstance(job, dict):
+            errors.append(f"Job '{job_name}' must be a dictionary.")
+            continue
+        if str(job.get("runs-on", "")).lower() != "ubuntu-latest":
+            errors.append(f"Job '{job_name}' must use 'runs-on: ubuntu-latest'.")
+        if job.get("needs"):
+            errors.append(f"Job '{job_name}' must be independent so it can run in parallel.")
+        steps = job.get("steps", [])
+        if not isinstance(steps, list):
+            errors.append(f"Job '{job_name}' must define a steps list.")
+            continue
+        has_checkout = any(
+            "actions/checkout" in str(step.get("uses", "")).lower()
+            for step in steps if isinstance(step, dict)
+        )
+        commands = "\n".join(
+            str(step.get("run", "")).lower()
+            for step in steps if isinstance(step, dict)
+        )
         if not has_checkout:
-            errors.append("Job 'backend' is missing checkout step ('actions/checkout').")
-        if not has_echo:
-            errors.append("Job 'backend' is missing step echoing 'Testing backend'.")
-
-    # Validate frontend job
-    frontend_job = jobs["frontend"]
-    if not isinstance(frontend_job, dict):
-        errors.append("Job 'frontend' must be a dictionary.")
-    else:
-        steps = frontend_job.get("steps", [])
-        has_checkout = any("actions/checkout" in str(s.get("uses", "")).lower() for s in steps if isinstance(s, dict))
-        has_echo = any("testing frontend" in str(s.get("run", "")).lower() or "frontend" in str(s.get("run", "")).lower() for s in steps if isinstance(s, dict))
-        if not has_checkout:
-            errors.append("Job 'frontend' is missing checkout step ('actions/checkout').")
-        if not has_echo:
-            errors.append("Job 'frontend' is missing step echoing 'Testing frontend'.")
+            errors.append(f"Job '{job_name}' is missing checkout step ('actions/checkout').")
+        if "gcc src/main.c -o program" not in commands:
+            errors.append(f"Job '{job_name}' is missing the C build command.")
+        if f"./program {job_name}" not in commands:
+            errors.append(f"Job '{job_name}' must run './program {job_name}'.")
+        elif "gcc src/main.c -o program" in commands and commands.index("gcc src/main.c -o program") > commands.index(f"./program {job_name}"):
+            errors.append(f"Job '{job_name}' must compile the C program before running it.")
 
     return len(errors) == 0, errors
 
@@ -102,6 +106,15 @@ def grade(code: str, cwd: Path) -> Tuple[bool, str]:
             continue
 
         valid, step_errors = _validate_workflow(data)
+        source_path = cwd / "src" / "main.c"
+        if not source_path.is_file():
+            valid = False
+            step_errors.append("Missing C source file 'src/main.c'.")
+        else:
+            source = source_path.read_text().lower()
+            if "int main" not in source or "backend" not in source or "frontend" not in source:
+                valid = False
+                step_errors.append("src/main.c must provide backend and frontend modes.")
         if valid:
             valid_count += 1
         else:
@@ -112,8 +125,7 @@ def grade(code: str, cwd: Path) -> Tuple[bool, str]:
             True,
             "✅ Great job! Your multi-job pipeline correctly defines parallel 'backend' and 'frontend' jobs.\n"
             "Checks passed:\n"
-            "  ✓ Top-level 'backend' job with checkout and test step\n"
-            "  ✓ Top-level 'frontend' job with checkout and test step\n"
+            "  ✓ Both jobs check out, compile, and run their C program mode\n"
             "  ✓ Jobs execute in parallel by default\n"
         )
 

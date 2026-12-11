@@ -31,7 +31,9 @@ def _parse_yaml(content: str) -> Tuple[bool, Any, str]:
         return False, None, f"YAML Syntax Error: {e}"
 
 
-def _validate_single_fixed_file(filename: str, data: Dict[str, Any]) -> Tuple[bool, List[str]]:
+def _validate_single_fixed_file(
+    filename: str, data: Dict[str, Any], content: str
+) -> Tuple[bool, List[str]]:
     errors = []
 
     jobs = data.get("jobs")
@@ -56,7 +58,27 @@ def _validate_single_fixed_file(filename: str, data: Dict[str, Any]) -> Tuple[bo
             steps = job_config.get("steps")
             if not isinstance(steps, list) or len(steps) == 0:
                 errors.append(f"[{filename}] Job '{job_name}' steps must be a non-empty list.")
+            else:
+                commands = "\n".join(
+                    str(step.get("run", "")).lower()
+                    for step in steps if isinstance(step, dict)
+                )
+                if not any(
+                    "actions/checkout" in str(step.get("uses", "")).lower()
+                    for step in steps if isinstance(step, dict)
+                ):
+                    errors.append(f"[{filename}] Missing checkout step.")
+                if "gcc src/main.c -o program" not in commands:
+                    errors.append(f"[{filename}] Missing C build command.")
+                if "./program" not in commands:
+                    errors.append(f"[{filename}] Missing command to run './program'.")
+                elif "gcc src/main.c -o program" in commands and commands.index("gcc src/main.c -o program") > commands.index("./program"):
+                    errors.append(f"[{filename}] Compile src/main.c before running './program'.")
 
+    if "on" not in data and True not in data:
+        errors.append(f"[{filename}] Missing workflow trigger 'on:'.")
+    if "src/main.c" not in content.lower():
+        errors.append(f"[{filename}] Must build src/main.c.")
     return len(errors) == 0, errors
 
 
@@ -68,6 +90,18 @@ def grade(code: str, cwd: Path) -> Tuple[bool, str]:
             "No workflow files found in 'ex06_the_broken_pipeline/'!\n"
             "Please create and fix the three files: 06a_colons.yml, 06b_indentation.yml, 06c_key_name.yml."
         )
+
+    expected_files = {"06a_colons.yml", "06b_indentation.yml", "06c_key_name.yml"}
+    found_names = {f.name.lower() for f in files}
+    missing_files = expected_files - found_names
+    if missing_files:
+        return False, "Missing required workflow files: " + ", ".join(sorted(missing_files))
+
+    source_path = cwd / "src" / "main.c"
+    if not source_path.is_file():
+        return False, "Missing C source file 'src/main.c'."
+    if "int main" not in source_path.read_text():
+        return False, "src/main.c must define main()."
 
     all_errors = []
     valid_files = set()
@@ -84,7 +118,7 @@ def grade(code: str, cwd: Path) -> Tuple[bool, str]:
             all_errors.append(f"[{f.name}] {err_str}")
             continue
 
-        valid, step_errors = _validate_single_fixed_file(f.name, data)
+        valid, step_errors = _validate_single_fixed_file(f.name, data, content)
         if valid:
             valid_files.add(f.name.lower())
         else:

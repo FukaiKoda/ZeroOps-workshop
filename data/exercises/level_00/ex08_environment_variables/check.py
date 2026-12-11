@@ -54,7 +54,6 @@ def _validate_workflow(data: Dict[str, Any]) -> Tuple[bool, List[str]]:
     if "AUTHOR" not in all_env_keys:
         errors.append("Missing environment variable 'AUTHOR' in 'env:' block.")
 
-    # Check step run command for shell variable usage ($PROJECT_NAME and $AUTHOR)
     all_steps: List[Dict[str, Any]] = []
     if isinstance(jobs, dict):
         for job_cfg in jobs.values():
@@ -63,15 +62,15 @@ def _validate_workflow(data: Dict[str, Any]) -> Tuple[bool, List[str]]:
                 if isinstance(steps, list):
                     all_steps.extend([s for s in steps if isinstance(s, dict)])
 
-    found_shell_echo = False
-    for step in all_steps:
-        run_cmd = str(step.get("run", ""))
-        if "PROJECT_NAME" in run_cmd and "AUTHOR" in run_cmd:
-            if "$" in run_cmd:
-                found_shell_echo = True
-
-    if not found_shell_echo:
-        errors.append("Missing step executing echo command referencing shell variables '$PROJECT_NAME' and '$AUTHOR'.")
+    commands = "\n".join(str(step.get("run", "")).lower() for step in all_steps)
+    if "gcc src/main.c -o program" not in commands:
+        errors.append("Missing C build step: gcc src/main.c -o program.")
+    if "./program" not in commands:
+        errors.append("Missing step that runs the compiled C program ('./program').")
+    elif "gcc src/main.c -o program" in commands and commands.index("gcc src/main.c -o program") > commands.index("./program"):
+        errors.append("Compile src/main.c before running './program'.")
+    if not any("actions/checkout" in str(step.get("uses", "")).lower() for step in all_steps):
+        errors.append("Missing checkout step using 'actions/checkout'.")
 
     return len(errors) == 0, errors
 
@@ -101,6 +100,16 @@ def grade(code: str, cwd: Path) -> Tuple[bool, str]:
             continue
 
         valid, step_errors = _validate_workflow(data)
+        source_path = cwd / "src" / "main.c"
+        if not source_path.is_file():
+            valid = False
+            step_errors.append("Missing C source file 'src/main.c'.")
+        else:
+            source = source_path.read_text()
+            for variable in ("PROJECT_NAME", "AUTHOR"):
+                if f'getenv("{variable}")' not in source:
+                    valid = False
+                    step_errors.append(f"src/main.c must read {variable} with getenv().")
         if valid:
             valid_count += 1
         else:
@@ -109,10 +118,10 @@ def grade(code: str, cwd: Path) -> Tuple[bool, str]:
     if valid_count > 0:
         return (
             True,
-            "✅ Excellent work! Your workflow correctly configures environment variables in env: and uses shell interpolation.\n"
+            "✅ Excellent work! Your workflow configures and passes environment variables to a C program.\n"
             "Checks passed:\n"
             "  ✓ Defined env: block with PROJECT_NAME and AUTHOR\n"
-            "  ✓ Printed values using shell interpolation ($PROJECT_NAME and $AUTHOR)\n"
+            "  ✓ Compiled and ran C code that reads both environment variables\n"
         )
 
     return False, "Validation failed:\n" + "\n".join(all_errors)

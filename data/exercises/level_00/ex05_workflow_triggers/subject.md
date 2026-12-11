@@ -1,27 +1,36 @@
 # Exercise 05 — Workflow Triggers ⭐
 
 ## Story
-The engineering team wants to conserve build time and run CI workflows only when necessary: on Pull Requests, and on direct pushes to the primary `main` production branch.
+
+Run a real C build when a pull request is opened or when code is pushed to
+`main`.
+
+## Your C Program
+
+Create `src/main.c`:
+
+```c
+#include <stdio.h>
+
+int main(void) {
+    puts("Pull request or main branch build passed");
+    return 0;
+}
+```
 
 ## Objective
-Learn how to configure the `on:` trigger block with event types and branch filters.
 
-## Target Directory
-In your portfolio repository (`zeroops-devops`), create the exercise directory:
-`ex05_workflow_triggers/`
+Create `workflow.yml` with triggers for any `pull_request` and for `push` to
+the `main` branch. Check out the repository, compile `src/main.c` into
+`program`, and run it.
 
-Create your workflow file inside this folder (e.g. `ex05_workflow_triggers/workflow.yml`).
+## What You Will Learn
 
-## Tasks
+- Event triggers decide when CI runs
+- Branch filters avoid running push workflows on unrelated branches
+- Pull requests can run the same C build before merging
 
-Configure your workflow `on:` trigger section to include:
+## Submit
 
-1. **Pull Requests**: Trigger on any `pull_request` event.
-2. **Filtered Push**: Trigger on `push` events targeting branch `main` (`branches: [main]` or `branches: ['main']`).
-
----
-
-> 💡 **Key Concept: Event Triggers & Branch Filters**
-> Workflows can trigger on specific events like `push`, `pull_request`, or `schedule`. Branch filters (`branches:`) restrict execution so pipelines only run when relevant branches change.
-
-
+Commit and push the workflow and `src/main.c`, then sync your repository and
+submit in the ZeroOps TUI.

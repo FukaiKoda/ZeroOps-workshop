@@ -32,7 +32,7 @@ def _parse_yaml(content: str) -> Tuple[bool, Any, str]:
         return False, None, f"YAML Syntax Error: {e}"
 
 
-def _validate_workflow(data: Dict[str, Any], raw_yaml: str) -> Tuple[bool, List[str]]:
+def _validate_workflow(data: Dict[str, Any], raw_yaml: str, cwd: Path) -> Tuple[bool, List[str]]:
     errors = []
 
     # 1. Trigger check ('on' key)
@@ -44,11 +44,16 @@ def _validate_workflow(data: Dict[str, Any], raw_yaml: str) -> Tuple[bool, List[
     if not jobs or not isinstance(jobs, dict):
         errors.append("Missing 'jobs:' section.")
         return False, errors
+    if len(jobs) != 1:
+        errors.append("This exercise requires exactly one job.")
 
     found_checkout = False
     found_repo_context = False
     found_branch_context = False
     found_sha_context = False
+    found_repo_mapping = False
+    found_branch_mapping = False
+    found_sha_mapping = False
 
     all_steps: List[Dict[str, Any]] = []
     for job_name, job_config in jobs.items():
@@ -64,9 +69,14 @@ def _validate_workflow(data: Dict[str, Any], raw_yaml: str) -> Tuple[bool, List[
     for step in all_steps:
         uses_val = str(step.get("uses", "")).lower()
         run_val = str(step.get("run", "")).lower()
+        env = step.get("env", {})
 
         if "actions/checkout" in uses_val:
             found_checkout = True
+        if isinstance(env, dict):
+            found_repo_mapping |= env.get("BUILD_REPOSITORY") == "${{ github.repository }}"
+            found_branch_mapping |= env.get("BUILD_BRANCH") == "${{ github.ref_name }}"
+            found_sha_mapping |= env.get("BUILD_SHA") == "${{ github.sha }}"
 
         if "github.repository" in run_val:
             found_repo_context = True
@@ -97,6 +107,29 @@ def _validate_workflow(data: Dict[str, Any], raw_yaml: str) -> Tuple[bool, List[
 
     if not found_sha_context:
         errors.append("Missing explicit GitHub context expression '${{ github.sha }}'.")
+    if not found_repo_mapping:
+        errors.append("Map BUILD_REPOSITORY to '${{ github.repository }}' in the C program step's env:.")
+    if not found_branch_mapping:
+        errors.append("Map BUILD_BRANCH to '${{ github.ref_name }}' in the C program step's env:.")
+    if not found_sha_mapping:
+        errors.append("Map BUILD_SHA to '${{ github.sha }}' in the C program step's env:.")
+
+    run_commands = "\n".join(str(step.get("run", "")).lower() for step in all_steps)
+    if "gcc src/main.c -o program" not in run_commands:
+        errors.append("Missing C build step: gcc src/main.c -o program.")
+    if "./program" not in run_commands:
+        errors.append("Missing step that runs the compiled C program ('./program').")
+    elif "gcc src/main.c -o program" in run_commands and run_commands.index("gcc src/main.c -o program") > run_commands.index("./program"):
+        errors.append("Compile src/main.c before running './program'.")
+
+    source_path = cwd / "src" / "main.c"
+    if not source_path.is_file():
+        errors.append("Missing C source file 'src/main.c'.")
+    else:
+        source = source_path.read_text()
+        for variable in ("BUILD_REPOSITORY", "BUILD_BRANCH", "BUILD_SHA"):
+            if f'getenv("{variable}")' not in source:
+                errors.append(f"src/main.c must read {variable} with getenv().")
 
     return len(errors) == 0, errors
 
@@ -129,7 +162,7 @@ def grade(code: str, cwd: Path) -> Tuple[bool, str]:
             all_errors.append(f"[{filename}] {err_str}")
             continue
 
-        valid, step_errors = _validate_workflow(data, content)
+        valid, step_errors = _validate_workflow(data, content, cwd)
         if valid:
             valid_count += 1
         else:
@@ -144,6 +177,7 @@ def grade(code: str, cwd: Path) -> Tuple[bool, str]:
             "  ✓ Uses ${{ github.repository }} context expression\n"
             "  ✓ Uses ${{ github.ref_name }} context expression\n"
             "  ✓ Uses ${{ github.sha }} context expression\n"
+            "  ✓ Compiles and runs a C program that reads the context values\n"
         )
 
     return (

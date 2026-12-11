@@ -1,38 +1,46 @@
 # Exercise 01 — Build Pipeline ⭐⭐
 
 ## Story
-The development team wants every commit to be validated before merging. To enforce quality standards across the project, you have been tasked with creating the team's first **GitHub Actions** CI pipeline.
 
-## Objective
-Build a continuous integration workflow using GitHub Actions that checks out the repository and performs basic system environment checks.
+Make every push build a small C program on a GitHub-hosted runner.
 
-## Tasks
-Create a workflow file in your GitHub repository at `.github/workflows/build.yml` (or `.github/workflows/ci.yml`).
+## Your C Program
 
-Your pipeline must perform the following sequence:
+Create `src/main.c`:
 
-1. **Checkout Code**: Uses the official `actions/checkout` action.
-2. **Print Python Version**: Executes a command to print Python version (`python --version` or `python3 --version`).
-3. **Print Current Directory**: Executes a command to display working directory (`pwd`).
-4. **List Repository Files**: Executes a command to list all repository files (`ls -la` or `ls`).
+```c
+#include <stdio.h>
 
-## What You Will Learn
-- GitHub Actions workflow syntax (`name`, `on`, `jobs`, `steps`)
-- Using official marketplace actions (`uses: actions/checkout@v4`)
-- Executing shell instructions in CI steps (`run: ...`)
-
-## Expected Workflow Location
-```text
-.github/workflows/build.yml
+int main(void) {
+    puts("C build completed");
+    return 0;
+}
 ```
 
+## Objective
 
-## How to Submit
-1. In your local repository clone, create `.github/workflows/build.yml` with your workflow definition.
-2. Commit and push your changes to GitHub:
-   ```bash
-   git add .github/workflows/build.yml
-   git commit -m "feat: add GitHub Actions build pipeline"
-   git push origin main
-   ```
-3. Open the ZeroOps TUI client, click **🔄 Sync Repository** to detect your commit, and then click **Submit**!
+Create `.github/workflows/build.yml` (or `ci.yml`). In one job, check out the
+repository, print the GCC version and current directory, list the repository
+files, compile `src/main.c` into `program`, and run it.
+
+Required commands:
+
+```yaml
+- uses: actions/checkout@v4
+- run: gcc --version
+- run: pwd
+- run: ls -la
+- run: gcc src/main.c -o program
+- run: ./program
+```
+
+## What You Will Learn
+
+- How workflow steps run in order
+- How checkout makes repository files available to the runner
+- How CI uses GCC to build and execute a C program
+
+## Submit
+
+Commit and push the workflow and `src/main.c`, then sync your repository and
+submit in the ZeroOps TUI.

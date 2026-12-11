@@ -34,7 +34,7 @@ def _parse_yaml(content: str) -> Tuple[bool, Any, str]:
         return False, None, f"YAML Syntax Error: {e}"
 
 
-def _validate_hello_workflow(data: Dict[str, Any]) -> Tuple[bool, List[str]]:
+def _validate_hello_workflow(data: Dict[str, Any], cwd: Path) -> Tuple[bool, List[str]]:
     errors = []
 
     # --- Check workflow name ---
@@ -80,8 +80,8 @@ def _validate_hello_workflow(data: Dict[str, Any]) -> Tuple[bool, List[str]]:
 
     # --- Check runs-on ---
     runs_on = str(hello_job.get("runs-on", "")).lower()
-    if not runs_on:
-        errors.append("Job 'hello' is missing 'runs-on:'. Use 'runs-on: ubuntu-latest'.")
+    if runs_on != "ubuntu-latest":
+        errors.append("Job 'hello' must use 'runs-on: ubuntu-latest'.")
 
     # --- Check steps ---
     steps = hello_job.get("steps", [])
@@ -89,21 +89,34 @@ def _validate_hello_workflow(data: Dict[str, Any]) -> Tuple[bool, List[str]]:
         errors.append("Job 'hello' has no 'steps:' defined.")
         return False, errors
 
-    found_echo = False
+    run_commands = []
+    found_checkout = False
     for step in steps:
         if not isinstance(step, dict):
             continue
-        run_cmd = str(step.get("run", "")).lower()
-        # Accept: echo "Welcome to ZeroOps!", echo 'Welcome to ZeroOps!', echo Welcome...
-        if "echo" in run_cmd and "welcome to zeroops" in run_cmd:
-            found_echo = True
-            break
+        run_commands.append(str(step.get("run", "")).lower())
+        if "actions/checkout" in str(step.get("uses", "")).lower():
+            found_checkout = True
 
-    if not found_echo:
+    commands = "\n".join(run_commands)
+    if not found_checkout:
+        errors.append("Missing checkout step using 'actions/checkout'.")
+    if "gcc src/main.c -o program" not in commands:
         errors.append(
-            'No step found that echoes "Welcome to ZeroOps!". '
-            'Add a step with: run: echo "Welcome to ZeroOps!"'
+            "Missing C build step: run: gcc src/main.c -o program."
         )
+    if "./program" not in commands:
+        errors.append("Missing step that runs the compiled C program ('./program').")
+    elif "gcc src/main.c -o program" in commands and commands.index("gcc src/main.c -o program") > commands.index("./program"):
+        errors.append("Compile src/main.c before running './program'.")
+
+    source_path = cwd / "src" / "main.c"
+    if not source_path.is_file():
+        errors.append("Missing C source file 'src/main.c'.")
+    else:
+        source = source_path.read_text().lower()
+        if "int main" not in source or "welcome to zeroops" not in source:
+            errors.append("src/main.c must contain main() and print 'Welcome to ZeroOps!'.")
 
     return len(errors) == 0, errors
 
@@ -139,7 +152,7 @@ def grade(code: str, cwd: Path) -> Tuple[bool, str]:
             all_errors.append(f"[{filename}] {err_str}")
             continue
 
-        passed, step_errors = _validate_hello_workflow(data)
+        passed, step_errors = _validate_hello_workflow(data, cwd)
         if passed:
             passing_file = filename
             break
@@ -154,7 +167,8 @@ def grade(code: str, cwd: Path) -> Tuple[bool, str]:
             "  ✓ Workflow name is 'Hello ZeroOps'\n"
             "  ✓ Trigger is set to 'push'\n"
             "  ✓ Job 'hello' exists\n"
-            "  ✓ Echo command prints 'Welcome to ZeroOps!'\n\n"
+            "  ✓ Compiles and runs src/main.c\n"
+            "  ✓ C program prints 'Welcome to ZeroOps!'\n\n"
             "GitHub Actions is ready — let's build something real next! 🚀",
         )
 

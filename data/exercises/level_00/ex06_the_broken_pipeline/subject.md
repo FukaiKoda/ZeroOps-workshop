@@ -1,66 +1,42 @@
 # Exercise 06 — The Broken Pipeline ⭐⭐⭐
 
 ## Story
-A teammate pushed three broken workflow files to the repository and CI won't even start. Instead of memorizing a single syntax fix, you need to diagnose and fix three separate real-world broken YAML files to build real debugging instincts.
+
+Three broken workflow files prevent CI from building the project. Fix their
+YAML, then use each repaired workflow to compile and run a small C program.
+
+## Your C Program
+
+Create `src/main.c`:
+
+```c
+#include <stdio.h>
+
+int main(void) {
+    puts("The repaired workflow built and ran C");
+    return 0;
+}
+```
 
 ## Objective
-Identify and resolve common YAML syntax, indentation, and key naming errors across three workflow files.
 
-## Target Directory
-In your portfolio repository (`zeroops-devops`), create the exercise directory:
-`ex06_the_broken_pipeline/`
+Fix all three files in this exercise folder:
 
-Create three fixed workflow files inside this directory:
-1. `06a_colons.yml`
-2. `06b_indentation.yml`
-3. `06c_key_name.yml`
+1. `06a_colons.yml` — fix the missing colons.
+2. `06b_indentation.yml` — fix the indentation.
+3. `06c_key_name.yml` — change `step:` to `steps:`.
 
----
+Each workflow must have a valid job with `runs-on` and `steps`, check out the
+repository, compile `src/main.c` with `gcc src/main.c -o program`, and run
+`./program`.
 
-## Broken Files Overview
+## What You Will Learn
 
-### File 1: `06a_colons.yml` (Missing Colons)
-```yaml
-name: Fix Colons
-on: push
+- How YAML syntax errors can stop CI before a job starts
+- How to recognize indentation and key-name mistakes
+- How a repaired workflow builds and runs a real C program
 
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - name Checkout
-        uses actions/checkout@v4
-      - run echo Hello
-```
-**Bug:** Missing colons after `name`, `uses`, and `run`.
+## Submit
 
-### File 2: `06b_indentation.yml` (Bad Indentation)
-```yaml
-name: Fix Indentation
-on: push
-
-jobs:
-  build:
-runs-on: ubuntu-latest
-    steps:
-      - run: echo hi
-```
-**Bug:** `runs-on` is unindented and invalid YAML syntax under `jobs.build`.
-
-### File 3: `06c_key_name.yml` (Wrong Key Name)
-```yaml
-name: Fix Key Name
-on: push
-
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    step:
-      - run: echo hi
-```
-**Bug:** Uses invalid key `step:` instead of `steps:`.
-
----
-
-## Tasks
-Fix all three files so that each parses as valid YAML and contains valid jobs with `runs-on` and `steps`.
+Commit and push all three fixed workflows and `src/main.c`, then sync your
+repository and submit in the ZeroOps TUI.

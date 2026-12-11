@@ -31,7 +31,9 @@ def _parse_yaml(content: str) -> Tuple[bool, Any, str]:
         return False, None, f"YAML Syntax Error: {e}"
 
 
-def _validate_workflow(data: Dict[str, Any], raw_yaml: str) -> Tuple[bool, List[str]]:
+def _validate_workflow(
+    data: Dict[str, Any], raw_yaml: str, cwd: Path
+) -> Tuple[bool, List[str]]:
     errors = []
     raw_lower = raw_yaml.lower()
 
@@ -43,7 +45,7 @@ def _validate_workflow(data: Dict[str, Any], raw_yaml: str) -> Tuple[bool, List[
     if "secrets.api_key" not in raw_lower:
         errors.append("Missing secret reference '${{ secrets.API_KEY }}' in workflow.")
 
-    # 3. Check steps for safe secret debugging (length check)
+    # 3. Check steps for compilation and safe program execution
     jobs = data.get("jobs", {})
     all_steps: List[Dict[str, Any]] = []
     if isinstance(jobs, dict):
@@ -54,7 +56,7 @@ def _validate_workflow(data: Dict[str, Any], raw_yaml: str) -> Tuple[bool, List[
                     all_steps.extend([s for s in steps if isinstance(s, dict)])
 
     found_secret_env = False
-    found_safe_length_print = False
+    found_program_with_secret = False
 
     for step in all_steps:
         step_env = step.get("env", {})
@@ -62,22 +64,45 @@ def _validate_workflow(data: Dict[str, Any], raw_yaml: str) -> Tuple[bool, List[
             val_str = str(step_env.get("API_KEY") or step_env.get("api_key") or "")
             if "secrets.api_key" in val_str.lower():
                 found_secret_env = True
-
-        run_cmd = str(step.get("run", ""))
-        if "${#api_key}" in run_cmd.lower() or "${#api_key}" in run_cmd.lower():
-            found_safe_length_print = True
-
-    if "secrets.api_key" in raw_lower:
-        found_secret_env = True
-
-    if "${#api_key}" in raw_lower:
-        found_safe_length_print = True
+                if "./program" in str(step.get("run", "")).lower():
+                    found_program_with_secret = True
 
     if not found_secret_env:
         errors.append("Missing env: block mapping 'API_KEY: ${{ secrets.API_KEY }}'.")
+    if not found_program_with_secret:
+        errors.append("The './program' step must receive API_KEY from secrets.API_KEY in its env: block.")
 
-    if not found_safe_length_print:
-        errors.append("Missing safe secret length print 'echo \"Key length: ${#API_KEY}\"'. Do NOT print raw secret values directly!")
+    if not any("gcc src/main.c -o program" in str(step.get("run", "")).lower() for step in all_steps):
+        errors.append("Missing C build step: gcc src/main.c -o program.")
+    if not any("./program" in str(step.get("run", "")).lower() for step in all_steps):
+        errors.append("Missing step that runs the compiled C program ('./program').")
+    build_index = next(
+        (index for index, step in enumerate(all_steps)
+         if "gcc src/main.c -o program" in str(step.get("run", "")).lower()),
+        -1,
+    )
+    run_index = next(
+        (index for index, step in enumerate(all_steps)
+         if "./program" in str(step.get("run", "")).lower()),
+        -1,
+    )
+    if build_index >= 0 and run_index >= 0 and build_index > run_index:
+        errors.append("Compile src/main.c before running './program'.")
+    if not any("actions/checkout" in str(step.get("uses", "")).lower() for step in all_steps):
+        errors.append("Missing checkout step using 'actions/checkout'.")
+
+    source_path = cwd / "src" / "main.c"
+    if not source_path.is_file():
+        errors.append("Missing C source file 'src/main.c'.")
+    else:
+        source = source_path.read_text()
+        if "int main" not in source or 'getenv("API_KEY")' not in source or "strlen(api_key)" not in source:
+            errors.append("src/main.c must read API_KEY and print only its length.")
+        if any(
+            "printf" in line and "api_key" in line and "strlen(api_key)" not in line
+            for line in source.lower().splitlines()
+        ) or "puts(api_key)" in source:
+            errors.append("Do not print the API_KEY value from src/main.c.")
 
     return len(errors) == 0, errors
 
@@ -106,7 +131,7 @@ def grade(code: str, cwd: Path) -> Tuple[bool, str]:
             all_errors.append(f"[{filename}] {err_str}")
             continue
 
-        valid, step_errors = _validate_workflow(data, content)
+        valid, step_errors = _validate_workflow(data, content, cwd)
         if valid:
             valid_count += 1
         else:
@@ -115,10 +140,11 @@ def grade(code: str, cwd: Path) -> Tuple[bool, str]:
     if valid_count > 0:
         return (
             True,
-            "✅ Excellent security practices! Your workflow safely injects and handles secrets.\n"
+            "✅ Excellent security practices! Your workflow safely injects a secret into a C program.\n"
             "Checks passed:\n"
             "  ✓ Mapped secret via env: API_KEY: ${{ secrets.API_KEY }}\n"
-            "  ✓ Practiced safe secret debugging by printing key length (${#API_KEY})\n"
+            "  ✓ C program reports the key length without printing its value\n"
+            "  ✓ Compiled and ran the C program\n"
             "  ✓ Zero hardcoded credential strings detected\n"
         )
 

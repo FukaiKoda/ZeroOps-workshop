@@ -1,43 +1,48 @@
 # Exercise 09 — Secrets ⭐⭐⭐
 
 ## Story
-API keys, access tokens, and passwords must never be committed to source code or hardcoded in workflow files. Pass encrypted secrets securely into jobs using GitHub Repository Secrets.
+
+Use a GitHub Actions secret in a C program without printing or committing its
+value.
+
+## Your C Program
+
+Create `src/main.c`:
+
+```c
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+int main(void) {
+    const char *api_key = getenv("API_KEY");
+    if (api_key == NULL) return 1;
+    printf("API key length: %zu\n", strlen(api_key));
+    return 0;
+}
+```
 
 ## Objective
-Learn end-to-end secret configuration in GitHub Actions and practice safe secret debugging techniques.
 
-## Setup Step in GitHub Repository
-Before writing your workflow:
-1. Go to your repository on GitHub.
-2. Click **Settings** → **Secrets and variables** → **Actions**.
-3. Click **New repository secret**.
-4. Name: `API_KEY`
-5. Value: any dummy string (e.g. `secret_api_token_12345`).
+Add a repository secret named `API_KEY` in GitHub **Settings → Secrets and
+variables → Actions**. In `workflow.yml`, check out the repository, compile
+`src/main.c`, then run `./program` with this step-level environment mapping:
 
-## Target Directory
-In your portfolio repository (`zeroops-devops`), create the exercise directory:
-`ex09_secrets/`
+```yaml
+env:
+  API_KEY: ${{ secrets.API_KEY }}
+```
 
-Create your workflow file inside this folder (e.g. `ex09_secrets/workflow.yml`).
+The program must report only the secret's length. Never print the secret value
+or put a real secret in source code.
 
-## Tasks
+## What You Will Learn
 
-Define a workflow containing:
+- GitHub secrets are injected at runtime
+- C can read a secret from its environment
+- Logging metadata such as length is safer than logging secret values
 
-1. **Checkout**: Uses `actions/checkout@v4`.
-2. **Environment Secret Injection**: Map the secret into a step's `env:` block:
-   ```yaml
-   env:
-     API_KEY: ${{ secrets.API_KEY }}
-   ```
-3. **Safe Secret Debugging**: Print the secret's **character length** instead of the secret itself:
-   ```bash
-   run: echo "Key length: ${#API_KEY}"
-   ```
+## Submit
 
----
-
-> ⚠️ **Security Habit: Safe Secret Debugging**
-> GitHub Actions automatically masks secrets printed to build logs. However, good security hygiene dictates **never** echoing secret values directly. Printing character length (`${#API_KEY}`) verifies the secret exists and is non-empty without leaking data.
-
-
+Commit and push the workflow and `src/main.c`, then sync your repository and
+submit in the ZeroOps TUI.

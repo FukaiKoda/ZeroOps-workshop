@@ -39,8 +39,7 @@ def _validate_workflow(data: Dict[str, Any]) -> Tuple[bool, List[str]]:
         errors.append("Missing 'jobs:' section.")
         return False, errors
 
-    found_setup_python = False
-    found_python_version_311 = False
+    found_upload_artifact = False
 
     all_steps: List[Dict[str, Any]] = []
     for job_name, job_config in jobs.items():
@@ -49,31 +48,44 @@ def _validate_workflow(data: Dict[str, Any]) -> Tuple[bool, List[str]]:
             if isinstance(steps, list):
                 all_steps.extend([s for s in steps if isinstance(s, dict)])
 
-    for step in all_steps:
+    upload_step_index = -1
+    for index, step in enumerate(all_steps):
         uses = str(step.get("uses", "")).lower()
-        if "actions/setup-python" in uses:
-            if "@v5" in uses or "v5." in uses:
-                found_setup_python = True
+        if "actions/upload-artifact" in uses:
+            upload_step_index = index
+            if "@v4" in uses or "v4." in uses:
+                found_upload_artifact = True
             else:
-                errors.append(f"Action version pinning check failed: expected 'actions/setup-python@v5', got '{uses}'.")
-
+                errors.append(f"Expected pinned 'actions/upload-artifact@v4', got '{uses}'.")
             with_block = step.get("with")
             if isinstance(with_block, dict):
-                py_ver = str(with_block.get("python-version", "")).strip("'\" ")
-                if py_ver == "3.11":
-                    found_python_version_311 = True
-                else:
-                    errors.append(f"Expected python-version: '3.11' inside with: block, got '{py_ver}'.")
+                if str(with_block.get("name", "")) != "c-program":
+                    errors.append("Artifact action must set name: c-program.")
+                if str(with_block.get("path", "")) != "program":
+                    errors.append("Artifact action must set path: program.")
             else:
-                errors.append("Missing 'with:' block under 'actions/setup-python@v5'.")
+                errors.append("Missing 'with:' block under 'actions/upload-artifact@v4'.")
 
-    if not found_setup_python:
-        if not any("actions/setup-python" in str(s.get("uses", "")).lower() for s in all_steps):
-            errors.append("Missing step using 'actions/setup-python@v5'.")
+    if not found_upload_artifact:
+        errors.append("Missing pinned 'actions/upload-artifact@v4' step.")
 
-    if not found_python_version_311:
-        if not any("3.11" in str(s.get("with", {})) for s in all_steps):
-            errors.append("Missing configuration 'python-version: '3.11'' inside 'with:' block.")
+    commands = "\n".join(str(step.get("run", "")).lower() for step in all_steps)
+    if "gcc src/main.c -o program" not in commands:
+        errors.append("Missing C build step: gcc src/main.c -o program.")
+    if "./program" not in commands:
+        errors.append("Missing step that runs the compiled C program ('./program').")
+    if not any("actions/checkout" in str(step.get("uses", "")).lower() for step in all_steps):
+        errors.append("Missing checkout step using 'actions/checkout'.")
+    if "gcc src/main.c -o program" in commands and "./program" in commands:
+        if commands.index("gcc src/main.c -o program") > commands.index("./program"):
+            errors.append("Compile src/main.c before running './program'.")
+        run_step_index = next(
+            (index for index, step in enumerate(all_steps)
+             if "./program" in str(step.get("run", "")).lower()),
+            -1,
+        )
+        if upload_step_index <= run_step_index:
+            errors.append("Upload the compiled program after running it.")
 
     return len(errors) == 0, errors
 
@@ -103,6 +115,13 @@ def grade(code: str, cwd: Path) -> Tuple[bool, str]:
             continue
 
         valid, step_errors = _validate_workflow(data)
+        source_path = cwd / "src" / "main.c"
+        if not source_path.is_file():
+            valid = False
+            step_errors.append("Missing C source file 'src/main.c'.")
+        elif "int main" not in source_path.read_text():
+            valid = False
+            step_errors.append("src/main.c must define main().")
         if valid:
             valid_count += 1
         else:
@@ -111,10 +130,10 @@ def grade(code: str, cwd: Path) -> Tuple[bool, str]:
     if valid_count > 0:
         return (
             True,
-            "✅ Excellent work! Your workflow properly uses and pins Marketplace action 'actions/setup-python@v5'.\n"
+            "✅ Excellent work! Your workflow builds C and uploads its executable.\n"
             "Checks passed:\n"
-            "  ✓ Uses pinned action 'actions/setup-python@v5'\n"
-            "  ✓ Configured with python-version: '3.11'\n"
+            "  ✓ Uses pinned action 'actions/upload-artifact@v4'\n"
+            "  ✓ Uploads the compiled program as 'c-program'\n"
         )
 
     return False, "Validation failed:\n" + "\n".join(all_errors)

@@ -72,6 +72,33 @@ def _validate_workflow(data: Dict[str, Any]) -> Tuple[bool, List[str]]:
             if "backend" not in str(frontend_needs).lower():
                 errors.append(f"Job 'frontend' needs must specify 'backend'. Got: {frontend_needs}")
 
+    for job_name, mode in (("backend", "backend"), ("frontend", "frontend")):
+        job = jobs[job_name]
+        if not isinstance(job, dict):
+            errors.append(f"Job '{job_name}' must be a dictionary.")
+            continue
+        if str(job.get("runs-on", "")).lower() != "ubuntu-latest":
+            errors.append(f"Job '{job_name}' must use 'runs-on: ubuntu-latest'.")
+        steps = job.get("steps", [])
+        if not isinstance(steps, list):
+            errors.append(f"Job '{job_name}' must define a steps list.")
+            continue
+        if not any(
+            "actions/checkout" in str(step.get("uses", "")).lower()
+            for step in steps if isinstance(step, dict)
+        ):
+            errors.append(f"Job '{job_name}' is missing checkout step ('actions/checkout').")
+        commands = "\n".join(
+            str(step.get("run", "")).lower()
+            for step in steps if isinstance(step, dict)
+        )
+        if "gcc src/main.c -o program" not in commands:
+            errors.append(f"Job '{job_name}' is missing the C build command.")
+        if f"./program {mode}" not in commands:
+            errors.append(f"Job '{job_name}' must run './program {mode}'.")
+        elif "gcc src/main.c -o program" in commands and commands.index("gcc src/main.c -o program") > commands.index(f"./program {mode}"):
+            errors.append(f"Job '{job_name}' must compile the C program before running it.")
+
     return len(errors) == 0, errors
 
 
@@ -100,6 +127,15 @@ def grade(code: str, cwd: Path) -> Tuple[bool, str]:
             continue
 
         valid, step_errors = _validate_workflow(data)
+        source_path = cwd / "src" / "main.c"
+        if not source_path.is_file():
+            valid = False
+            step_errors.append("Missing C source file 'src/main.c'.")
+        else:
+            source = source_path.read_text().lower()
+            if "int main" not in source or "backend" not in source or "frontend" not in source:
+                valid = False
+                step_errors.append("src/main.c must provide backend and frontend modes.")
         if valid:
             valid_count += 1
         else:
@@ -113,6 +149,7 @@ def grade(code: str, cwd: Path) -> Tuple[bool, str]:
             "  ✓ Top-level 'backend' job\n"
             "  ✓ Top-level 'frontend' job with 'needs: backend'\n"
             "  ✓ Verified execution order: backend -> frontend\n"
+            "  ✓ Both jobs compile and run the C program\n"
         )
 
     return False, "Validation failed:\n" + "\n".join(all_errors)

@@ -2,58 +2,43 @@
 
 ## Story
 
-The engineering team wants to verify that **GitHub Actions** is correctly set up in the repository.
-Before building complex pipelines, you need to confirm the system works.
+Before building a pipeline, make sure GitHub Actions can compile and run a tiny C program.
 
-Your mission: create your first workflow and make it say hello.
+## Your C Program
 
----
+Create `src/main.c`:
+
+```c
+#include <stdio.h>
+
+int main(void) {
+    puts("Welcome to ZeroOps!");
+    return 0;
+}
+```
 
 ## Objective
 
-When code is pushed to the repository, GitHub Actions must execute a workflow that prints a greeting message.
+Create `.github/workflows/hello.yml` that runs on `push`, uses a job named
+`hello` on `ubuntu-latest`, checks out the repository, compiles `src/main.c`
+with GCC, then runs the program. The C program—not a workflow `echo`
+command—should print `Welcome to ZeroOps!`.
 
----
+Use these commands in workflow steps:
 
-## Tasks
-
-Create the file `.github/workflows/hello.yml` in your repository with the following requirements:
-
-| Requirement | Value |
-|-------------|-------|
-| Workflow name | `Hello ZeroOps` |
-| Trigger | `push` |
-| Job name | `hello` |
-| Runner | `ubuntu-latest` |
-| Step output | Print `Welcome to ZeroOps!` |
-
----
+```yaml
+- uses: actions/checkout@v4
+- run: gcc src/main.c -o program
+- run: ./program
+```
 
 ## What You Will Learn
 
-- The basic structure of a GitHub Actions workflow file
-- How to use the `on:` trigger to run on `push`
-- How to define a `job` with `runs-on`
-- How to execute a shell command with `run:`
+- The basic structure of a GitHub Actions workflow
+- How a `push` event starts a workflow
+- How CI compiles and runs a C program
 
----
+## Submit
 
-## Expected File Location
-
-```
-.github/workflows/hello.yml
-```
-
----
-
-
-## How to Submit
-
-1. In your repository, create the file `.github/workflows/hello.yml`.
-2. Commit and push it to GitHub:
-   ```bash
-   git add .github/workflows/hello.yml
-   git commit -m "feat: add Hello ZeroOps workflow"
-   git push origin main
-   ```
-3. In the ZeroOps TUI, click **🔄 Sync Repository** then **Submit**. The validator will check your workflow automatically.
+Commit and push `src/main.c` and `.github/workflows/hello.yml`, then sync your
+repository and submit in the ZeroOps TUI.

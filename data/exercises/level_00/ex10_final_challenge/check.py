@@ -31,14 +31,19 @@ def _parse_yaml(content: str) -> Tuple[bool, Any, str]:
         return False, None, f"YAML Syntax Error: {e}"
 
 
-def _validate_workflow(data: Dict[str, Any], raw_yaml: str) -> Tuple[bool, List[str]]:
+def _validate_workflow(data: Dict[str, Any], cwd: Path) -> Tuple[bool, List[str]]:
     errors = []
-    raw_lower = raw_yaml.lower()
 
     # 1. Triggers check
-    if "pull_request" not in raw_lower:
+    trigger = data.get("on") or data.get(True) or data.get("true")
+    if not isinstance(trigger, dict) or "pull_request" not in trigger:
         errors.append("Missing trigger 'pull_request'.")
-    if "main" not in raw_lower or "branches" not in raw_lower:
+    push_config = trigger.get("push") if isinstance(trigger, dict) else None
+    branches = push_config.get("branches", []) if isinstance(push_config, dict) else []
+    branch_list = [branches] if isinstance(branches, str) else branches
+    if not isinstance(branch_list, list) or not any(
+        str(branch).lower() == "main" for branch in branch_list
+    ):
         errors.append("Missing trigger 'push' filtered by branch 'main'.")
 
     # 2. Env check
@@ -63,45 +68,61 @@ def _validate_workflow(data: Dict[str, Any], raw_yaml: str) -> Tuple[bool, List[
                     all_steps.extend([s for s in steps if isinstance(s, dict)])
 
     found_checkout = False
-    found_setup_python = False
-    found_pip = False
-    found_pytest = False
+    found_c_build = False
+    found_c_test = False
     found_success_msg = False
+    found_project_print = False
+    build_step_index = -1
+    test_step_index = -1
+    success_step_index = -1
 
-    for step in all_steps:
+    for index, step in enumerate(all_steps):
         uses = str(step.get("uses", "")).lower()
         run_cmd = str(step.get("run", "")).lower()
 
         if "actions/checkout" in uses:
             found_checkout = True
 
-        if "actions/setup-python" in uses:
-            if "@v5" in uses or "v5." in uses:
-                found_setup_python = True
+        if "gcc src/main.c -o program" in run_cmd:
+            found_c_build = True
+            build_step_index = index
 
-        if "pip" in run_cmd:
-            found_pip = True
-
-        if "pytest" in run_cmd:
-            found_pytest = True
+        if 'test "$(./program)" = "c ci tests passed"' in run_cmd:
+            found_c_test = True
+            test_step_index = index
 
         if "echo" in run_cmd and ("success" in run_cmd or "complete" in run_cmd or "passed" in run_cmd or "done" in run_cmd or "🎉" in run_cmd):
             found_success_msg = True
+            success_step_index = index
+
+        if "project_name" in run_cmd:
+            found_project_print = True
 
     if not found_checkout:
         errors.append("Missing checkout step using 'actions/checkout@v4'.")
 
-    if not found_setup_python:
-        errors.append("Missing pinned Python setup step using 'actions/setup-python@v5'.")
+    if not found_c_build:
+        errors.append("Missing C build step (run: gcc src/main.c -o program).")
 
-    if not found_pip:
-        errors.append("Missing dependency installation step (e.g. run: pip install pytest or pip install -r requirements.txt).")
-
-    if not found_pytest:
-        errors.append("Missing test execution step (e.g. run: pytest).")
+    if not found_c_test:
+        errors.append('Missing C output test (run: test "$(./program)" = "C CI tests passed").')
+    elif build_step_index >= test_step_index:
+        errors.append("The C program must be compiled before its output test runs.")
 
     if not found_success_msg:
         errors.append("Missing final pipeline success message step (e.g. run: echo 'Pipeline succeeded!').")
+    elif success_step_index <= test_step_index:
+        errors.append("The success notification must run after the C output test.")
+    if not found_project_print:
+        errors.append("Missing step that prints PROJECT_NAME.")
+
+    source_path = cwd / "src" / "main.c"
+    if not source_path.is_file():
+        errors.append("Missing C source file 'src/main.c'.")
+    else:
+        source = source_path.read_text()
+        if "int main" not in source or "C CI tests passed" not in source:
+            errors.append("src/main.c must define main() and print 'C CI tests passed'.")
 
     return len(errors) == 0, errors
 
@@ -130,7 +151,7 @@ def grade(code: str, cwd: Path) -> Tuple[bool, str]:
             all_errors.append(f"[{filename}] {err_str}")
             continue
 
-        valid, step_errors = _validate_workflow(data, content)
+        valid, step_errors = _validate_workflow(data, cwd)
         if valid:
             valid_count += 1
         else:
@@ -142,9 +163,9 @@ def grade(code: str, cwd: Path) -> Tuple[bool, str]:
             "🏆 CONGRATULATIONS! You have completed the Final Challenge and built a production-grade CI pipeline!\n"
             "Checks passed:\n"
             "  ✓ Pull request & main push branch triggers\n"
-            "  ✓ Checkout & pinned actions/setup-python@v5\n"
+            "  ✓ Checkout and compile of the C program\n"
             "  ✓ PROJECT_NAME environment variable configuration\n"
-            "  ✓ Dependency installation & Pytest execution\n"
+            "  ✓ C program output test\n"
             "  ✓ Final pipeline success notification\n"
         )
 
