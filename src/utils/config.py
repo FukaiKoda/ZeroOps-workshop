@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     )
 
     ZEROOPS_SERVER_URL: str = "http://<ZEROOPS_SERVER_IP>:8000"
+    ACTIVE_SECTION: str = "ci"
 
     # Legacy fields — kept for compatibility; USER_ID now comes from GitHub profile
     USER_ID: str = getpass.getuser()

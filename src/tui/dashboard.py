@@ -18,6 +18,7 @@ from textual.widgets import Button, Label, Header, Footer, Static, Markdown
 
 from api.client import ZeroOpsClient
 from utils.config import settings
+from utils.local_grader import run_local_grader
 
 from .modals import QuitScreen, SubmissionResultScreen
 from .leaderboard import Leaderboard
@@ -131,12 +132,30 @@ class Dashboard(Screen):
     Markdown {
         padding: 1;
     }
+
+    #sections {
+        display: none;
+        height: 3;
+        align: center middle;
+        layout: horizontal;
+    }
+
+    #sections Button {
+        min-width: 16;
+        margin: 0 1;
+    }
     """
 
     def __init__(self):
         super().__init__()
         self.current_exercise: str | None = None
         self._last_commit_hash: str | None = None
+        self.section = (
+            settings.ACTIVE_SECTION
+            if settings.ACTIVE_SECTION in {"ci", "docker"}
+            else "ci"
+        )
+        self._supports_sections = False
 
     def on_markdown_link_clicked(self, event: Markdown.LinkClicked) -> None:
         if event.href:
@@ -172,6 +191,12 @@ class Dashboard(Screen):
             id="progress-bar",
         )
 
+        yield Container(
+            Button("CI", variant="primary", id="ci-section"),
+            Button("Docker", variant="default", id="docker-section"),
+            id="sections",
+        )
+
         # Exercise subject
         yield ScrollableContainer(
             Markdown("Loading...", id="subject-md"), id="subject"
@@ -201,10 +226,31 @@ class Dashboard(Screen):
                 await self.sync_repository()
             case "leaderboard":
                 self.app.push_screen(Leaderboard())
+            case "ci-section":
+                await self._switch_section("ci")
+            case "docker-section":
+                await self._switch_section("docker")
 
     # -----------------------------------------------------------------------
     # Status refresh
     # -----------------------------------------------------------------------
+
+    async def _switch_section(self, section: str) -> None:
+        if not self._supports_sections or section not in {"ci", "docker"}:
+            return
+        if section == self.section:
+            return
+        self.section = section
+        settings.ACTIVE_SECTION = section
+        await self.refresh_status()
+
+    def _update_section_buttons(self) -> None:
+        self.query_one("#ci-section", Button).variant = (
+            "primary" if self.section == "ci" else "default"
+        )
+        self.query_one("#docker-section", Button).variant = (
+            "primary" if self.section == "docker" else "default"
+        )
 
     async def refresh_status(self) -> None:
         """Fetch profile + status + exercise details and update all widgets."""
@@ -221,7 +267,16 @@ class Dashboard(Screen):
             self._update_identity(me)
 
             # Fetch exercise status
-            data = await client.get_status()
+            data = await client.get_status(
+                self.section if self._supports_sections else None
+            )
+            if data.get("status") == "ok" and data.get("section") in {
+                "ci",
+                "docker",
+            }:
+                self._supports_sections = True
+                if data["section"] != self.section:
+                    data = await client.get_status(self.section)
         except Exception as e:
             self.notify(f"Connection error: {e}", severity="error")
             await client.close()
@@ -234,6 +289,9 @@ class Dashboard(Screen):
             ex_id = data.get("current_exercise")
 
             self.query_one("#status-label", Static).update(f"Level: {level}")
+            self.query_one("#sections", Container).display = self._supports_sections
+            if self._supports_sections:
+                self._update_section_buttons()
             self.current_exercise = ex_id
 
             if ex_id:
@@ -462,7 +520,7 @@ class Dashboard(Screen):
         target_files = self._get_target_files(exercise_type)
         exercise_dir = settings.RENDU_DIR / self.current_exercise
 
-        code_to_submit, files_found = self._collect_exercise_code(
+        code_to_submit, files_found, local_files = self._collect_exercise_code(
             exercise_dir, target_files, exercise_type
         )
 
@@ -477,6 +535,7 @@ class Dashboard(Screen):
                 self.current_exercise,
                 code=code_to_submit,
                 commit_hash=self._last_commit_hash,
+                files=local_files if exercise_type == "git" else None,
             )
         except Exception as e:
             self.notify(f"Submission failed: {e}", severity="error")
@@ -484,6 +543,34 @@ class Dashboard(Screen):
             return
         finally:
             await client.close()
+
+        if data.get("status") == "pending":
+            script_content = data.get("script_content")
+            nonce = data.get("nonce")
+            if not script_content or not nonce:
+                self.notify(
+                    "Server did not return a local grading task.", severity="error"
+                )
+                return
+
+            self.notify("Running Docker checks locally...", severity="information")
+            try:
+                passed, logs = await run_local_grader(
+                    script_content, self.current_exercise
+                )
+            except Exception as e:
+                passed, logs = False, f"Local grader failed: {e}"
+
+            client = ZeroOpsClient()
+            try:
+                data = await client.verify_submission(
+                    nonce,
+                    passed,
+                    logs,
+                    commit_hash=self._last_commit_hash,
+                )
+            finally:
+                await client.close()
 
         is_success = data.get("status") == "success"
         message = data.get("message", "Unknown result")
@@ -506,9 +593,10 @@ class Dashboard(Screen):
 
     def _collect_exercise_code(
         self, exercise_dir, target_files, exercise_type
-    ) -> tuple[str, list]:
+    ) -> tuple[str, list, dict[str, str]]:
         code_parts = []
         files_found = []
+        local_files = {}
 
         def read_file(path):
             try:
@@ -525,6 +613,18 @@ class Dashboard(Screen):
                 content = read_file(file_path)
                 if content is not None:
                     code_parts.append(content)
+                    local_files[target] = content
+
+        if exercise_type == "git" and exercise_dir.exists():
+            for file_path in exercise_dir.rglob("*"):
+                if not file_path.is_file() or ".git" in file_path.parts:
+                    continue
+                relative_path = file_path.relative_to(exercise_dir).as_posix()
+                content = read_file(file_path)
+                if content is not None:
+                    files_found.append(relative_path)
+                    local_files[relative_path] = content
+                    code_parts.append(content)
 
         if exercise_type == "kubernetes":
             for ext in ["*.yaml", "*.yml"]:
@@ -534,6 +634,7 @@ class Dashboard(Screen):
                         content = read_file(fpath)
                         if content is not None:
                             code_parts.append(content)
+                            local_files[fpath.name] = content
 
         if exercise_type == "github_actions":
             workflows_dir = exercise_dir / ".github" / "workflows"
@@ -546,11 +647,13 @@ class Dashboard(Screen):
                             content = read_file(fpath)
                             if content is not None:
                                 code_parts.append(content)
+                                local_files[rel_name] = content
 
-        return "\n---\n".join(code_parts), files_found
+        return "\n---\n".join(code_parts), files_found, local_files
 
     def _get_target_files(self, exercise_type: str) -> list:
         file_mapping = {
+            "git": [],
             "python": ["main.py"],
             "docker": ["Dockerfile"],
             "kubernetes": [
