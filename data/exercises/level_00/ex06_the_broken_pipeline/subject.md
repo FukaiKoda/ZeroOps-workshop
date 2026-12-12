@@ -20,13 +20,51 @@ int main(void) {
 
 ## Objective
 
-Fix all three files in this exercise folder:
+Create the following three files directly in the root of this exercise folder,
+Fix the YAML errors in each file:
 
-1. `06a_colons.yml` — fix the missing colons.
-2. `06b_indentation.yml` — fix the indentation.
-3. `06c_key_name.yml` — change `step:` to `steps:`.
+### File: `06a_colons.yml`
 
-Each workflow must have a valid job with `runs-on` and `steps`, check out the
+```yaml
+name: Fix Colons
+on: push
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name Checkout
+        uses: actions/checkout@v4
+      - run echo Hello
+```
+
+### File: `06b_indentation.yml`
+
+```yaml
+name: Fix Indentation
+on: push
+
+jobs:
+  build:
+  runs-on: ubuntu-latest
+    steps:
+      - run: echo hi
+```
+
+### File: `06c_key_name.yml`
+
+```yaml
+name: Fix Key Name
+on: push
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    step:
+      - run: echo hi
+```
+
+After fixing the syntax and structure, each workflow must check out the
 repository, compile `src/main.c` with `gcc src/main.c -o program`, and run
 `./program`.
 
