@@ -19,8 +19,8 @@ Create a feature branch, commit a new recipe to it, verify your checkpoint, swit
 - The `pocket-recipes` repository from Lab 01 (with a clean working tree).
 - **Work directory:** `~/rendudevops/ex02_branching/pocket-recipes/`
   ```bash
-  cd ~/rendudevops/ex02_branching/pocket-recipes
   cp -r ~/rendudevops/ex00_basic_workflow/pocket-recipes/ ~/rendudevops/ex02_branching/
+  cd ~/rendudevops/ex02_branching/pocket-recipes
   ```
 - **Submission:** This lab is evaluated from your repository in `~/rendudevops/ex02_branching/`. You can submit at each checkpoint to verify your progress!
 
