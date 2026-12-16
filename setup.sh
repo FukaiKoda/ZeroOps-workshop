@@ -6,7 +6,7 @@ set -e
 # ZeroOps Workshop - Client Setup
 # ==========================================
 
-SERVER_URL="http://10.12.1.1:8000"
+SERVER_URL="http://10.13.1.1:8000"
 
 echo "=========================================="
 echo "       ZeroOps Workshop Setup"
@@ -36,18 +36,24 @@ fi
 echo "✅ Python found: $(python3 --version)"
 
 # ------------------------------------------
-# 3. Check Poetry
+# 3. Check / Install Poetry
 # ------------------------------------------
 if ! command -v poetry >/dev/null 2>&1; then
     echo
-    echo "❌ Poetry is not installed."
+    echo "📦 Poetry is not installed."
+    echo "Installing Poetry..."
     echo
-    echo "Please install Poetry first:"
-    echo "https://python-poetry.org/docs/"
-    echo
-    echo "Then run:"
-    echo "  ./setup.sh"
-    exit 1
+
+    curl -sSL https://install.python-poetry.org | python3 -
+
+    export PATH="$HOME/.local/bin:$PATH"
+
+    if ! command -v poetry >/dev/null 2>&1; then
+        echo "❌ Poetry installation failed."
+        echo "Please install Poetry manually:"
+        echo "https://python-poetry.org/docs/"
+        exit 1
+    fi
 fi
 
 echo "✅ Poetry found: $(poetry --version)"
@@ -106,3 +112,4 @@ echo "Starting ZeroOps Workshop Client..."
 echo
 
 make run
+
